@@ -107,17 +107,100 @@ ProjectCard .running {{
     text-style: bold;
 }}
 
-/* ---- backlog ---- */
+/* ---- backlog panel ---- */
 
-BacklogPanel Static {{
+#backlog {{
+    height: auto;
+    max-height: 14;
+    margin-bottom: 1;
+}}
+#backlog-title {{
+    color: $dim;
+    text-style: bold;
+    margin-bottom: 1;
+}}
+#backlog-content {{
     color: $fg;
 }}
-.backlog-done {{
-    color: $dim;
-    text-style: strike;
+#backlog:focus #backlog-content {{
+    color: $accent;
 }}
-.backlog-cancelled {{
+#backlog-input {{
+    display: none;
+    margin-top: 1;
+}}
+#backlog-input.-active {{
+    display: block;
+}}
+
+/* ---- notes panel ---- */
+
+#notes {{
+    height: auto;
+    max-height: 12;
+    margin-top: 1;
+    border-top: solid $bg3;
+    padding-top: 1;
+}}
+#notes-title {{
     color: $dim;
-    text-style: strike italic;
+    text-style: bold;
+    margin-bottom: 1;
+}}
+#notes-content {{
+    color: $fg;
+}}
+#notes:focus #notes-content {{
+    color: $accent;
+}}
+#notes-input {{
+    display: none;
+    margin-top: 1;
+}}
+
+/* ---- action menu ---- */
+
+#menu-container {{
+    width: 40;
+    height: auto;
+    padding: 1;
+    background: $bg2;
+    border: round $accent;
+    margin: 4 0 0 2;
+}}
+#menu-title {{
+    color: $accent;
+    text-style: bold;
+    margin-bottom: 1;
+}}
+#menu-list {{
+    height: auto;
+    background: $bg1;
+}}
+#menu-list > ListItem {{
+    padding: 0 1;
+    color: $fg;
+    background: $bg1;
+}}
+#menu-list > ListItem:focus {{
+    background: $bg3;
+    color: $accent;
+}}
+
+/* ---- input modal ---- */
+
+#input-modal {{
+    width: 50;
+    height: 6;
+    padding: 1 2;
+    background: $bg2;
+    border: round $accent;
+    margin: 4 0 0 4;
+}}
+#input-modal-title {{
+    color: $accent;
+    text-style: bold;
+    margin-bottom: 1;
 }}
 """
+

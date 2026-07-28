@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from textual.app import ComposeResult
 from textual.containers import Vertical
+from textual.message import Message
 from textual.widgets import Static
 
 from ...core.models import Project
@@ -12,6 +13,13 @@ from ...core.projects import relative_time
 
 class ProjectCard(Vertical, can_focus=True):
     """One project: name, path, last commit, relative time, running state."""
+
+    class ActionRequested(Message):
+        """Bubbled when the user presses Enter on a focused card."""
+
+        def __init__(self, card: ProjectCard) -> None:
+            super().__init__()
+            self.card = card
 
     DEFAULT_CSS = ""
 
@@ -40,6 +48,14 @@ class ProjectCard(Vertical, can_focus=True):
 
     def on_mount(self) -> None:
         self._time_w.update(relative_time(self.project.last_commit_time))
+
+    def on_key(self, event) -> None:
+        if event.key == "enter":
+            self.post_message(self.ActionRequested(self))
+            event.stop()
+        elif event.key == "escape":
+            # Let focus move away naturally; handled by screen
+            pass
 
 
 def _truncate(text: str, n: int) -> str:

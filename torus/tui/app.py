@@ -1,30 +1,73 @@
-"""Torus app — Slice 2: tmux & agents.
+"""Torus app — Slice 3: Interactivity.
 
-Live agents panel with auto-detection of running harness sessions,
-launch/attach capabilities, and project-level session indicators.
+Action menus on project cards, backlog add/toggle/cancel/edit,
+notes append, command palette (Ctrl+P), mouse support.
 """
 
 from __future__ import annotations
 
+import subprocess
+from datetime import datetime
+
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Static
+from textual.screen import ModalScreen
+from textual.widgets import Input, Static
 
 from ..core import backlog as backlog_core
 from ..core import config as config_core
 from ..core import projects as projects_core
 from ..core import tmuxctl
 from ..core.models import AgentSession, AppConfig, Project
+from ..core.tmuxctl import new_window, select_window
+from .palette import TorusCommands
 from .theme import theme_css
+from .widgets.action_menu import ActionMenu
 from .widgets.agents_panel import AgentsPanel
 from .widgets.backlog_panel import BacklogPanel
+from .widgets.notes_panel import NotesPanel
 from .widgets.project_card import ProjectCard
+
+
+class _InputModal(ModalScreen[str | None]):
+    """Modal with a single-line input, returns the entered text or None."""
+
+    def __init__(self, title: str, placeholder: str = "") -> None:
+        super().__init__()
+        self._prompt = title
+        self._placeholder = placeholder
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="input-modal"):
+            yield Static(self._prompt, id="input-modal-title")
+            yield Input(placeholder=self._placeholder, id="input-modal-field")
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self.dismiss(event.value)
+
+    def on_key(self, event) -> None:
+        if event.key == "escape":
+            self.dismiss(None)
+            event.stop()
+
+    def on_mount(self) -> None:
+        self.query_one("#input-modal-field", Input).focus()
 
 
 class TorusApp(App):
     """Personal mission-control dashboard."""
 
     TITLE = "torus"
+    ENABLE_COMMAND_PALETTE = True
+    COMMANDS = {TorusCommands}
+    BINDINGS = [
+        Binding("ctrl+p", "command_palette", "Commands", show=True),
+        Binding("tab", "focus_next", "Next", show=True),
+        Binding("shift+tab", "focus_previous", "Prev", show=True),
+        Binding("q", "quit", "Quit", show=True),
+        Binding("?", "show_help", "Help", show=False),
+    ]
 
     def __init__(self) -> None:
         super().__init__()
@@ -48,6 +91,7 @@ class TorusApp(App):
                 )
                 yield Static("BACKLOG", classes="panel-title")
                 yield BacklogPanel(id="backlog")
+                yield NotesPanel(id="notes")
         yield Static(id="statusbar")
 
     def on_mount(self) -> None:
@@ -122,22 +166,132 @@ class TorusApp(App):
 
     def _render_statusbar(self) -> None:
         self.query_one("#statusbar", Static).update(
-            "[dim]tab:next panel  j/k:navigate  enter:attach  x:kill  q:quit[/dim]"
+            "[dim]tab:next  enter:actions  space:toggle  a:add todo  n:add note  ctrl+p:commands  q:quit[/dim]"
         )
 
-    def launch_harness(
-        self,
-        project: Project,
-        harness: str,
-    ) -> bool:
-        """Launch a harness in a new tmux window for the given project."""
+    # ---- Project card action menu (Enter on card) ----
+
+    def on_project_card_action_requested(self, event: ProjectCard.ActionRequested) -> None:
+        card = event.card
+        project = card.project
+        self._show_project_menu(project)
+
+    def _show_project_menu(self, project: Project) -> None:
+        items: list[tuple[str, callable]] = []
+
+        sessions_for_project = [
+            s for s in self.agent_sessions
+            if s.project_path and str(project.path) == s.project_path
+        ]
+        if len(sessions_for_project) == 1:
+            s = sessions_for_project[0]
+            items.append(("Jump to session", lambda s=s: self._do_jump(s)))
+        elif len(sessions_for_project) > 1:
+            items.append(("Jump to session →", lambda: self._show_session_submenu(sessions_for_project)))
+
+        items.append(("Launch harness →", lambda: self._show_harness_submenu(project)))
+
+        items.append(("Open in VS Code", lambda: self.code_open(project)))
+        items.append(("New shell window", lambda: self.new_shell(project)))
+
+        self.push_screen(ActionMenu(f"Actions — {project.name}", items))
+
+    def _show_session_submenu(self, sessions: list[AgentSession]) -> None:
+        items = [(f"  {s.window_name}", lambda s=s: self._do_jump(s)) for s in sessions]
+        self.push_screen(ActionMenu("Jump to session", items))
+
+    def _show_harness_submenu(self, project: Project) -> None:
+        items = [
+            (h, lambda h=h: self.launch_harness(project, h))
+            for h in self.cfg.harnesses
+        ]
+        self.push_screen(ActionMenu("Launch harness", items))
+
+    def _do_jump(self, session: AgentSession) -> None:
+        select_window(self.cfg.tmux_session, session.tmux_window_id)
+
+    def jump_to_session(self, project: Project) -> None:
+        sessions = [
+            s for s in self.agent_sessions
+            if s.project_path and str(project.path) == s.project_path
+        ]
+        if sessions:
+            select_window(self.cfg.tmux_session, sessions[0].tmux_window_id)
+
+    def code_open(self, project: Project) -> None:
+        try:
+            subprocess.Popen(["code", str(project.path)])
+        except OSError:
+            pass
+
+    def new_shell(self, project: Project) -> None:
+        new_window(
+            session=self.cfg.tmux_session,
+            name=project.name,
+            cwd=str(project.path),
+        )
+
+    def launch_harness(self, project: Project, harness: str) -> bool:
         win_name = f"{project.name}:{harness}"
-        return tmuxctl.new_window(
+        return new_window(
             session=self.cfg.tmux_session,
             name=win_name,
             cwd=str(project.path),
             command=harness,
         )
+
+    # ---- Backlog helpers (used by command palette) ----
+
+    def add_todo(self) -> None:
+        async def on_input(text: str | None) -> None:
+            if text and text.strip():
+                backlog_core.add_item(self.backlog, text.strip())
+                backlog_core.save(config_core.BACKLOG_FILE, self.backlog)
+                self.query_one("#backlog", BacklogPanel).render_backlog(self.backlog)
+                self._render_header()
+        self.push_screen(_InputModal("Add todo", "Enter todo text…"), on_input)
+
+    # ---- Notes helpers (used by command palette) ----
+
+    def add_note(self) -> None:
+        async def on_input(text: str | None) -> None:
+            if text and text.strip():
+                now = datetime.now().strftime("%H:%M")
+                line = f"- [{now}] {text.strip()}\n"
+                with open(config_core.NOTES_FILE, "a") as f:
+                    f.write(line)
+                self.query_one("#notes", NotesPanel)._refresh()
+        self.push_screen(_InputModal("Add note", "Enter note text…"), on_input)
+
+    # ---- Config reload ----
+
+    def action_reload_config(self) -> None:
+        self.cfg = config_core.load_config()
+        self.stylesheet.add_source(theme_css(self.cfg.accent), read_from=("theme", "generated"))
+        self._load_data()
+        self._render_header()
+        self._render_statusbar()
+        self.notify("Config reloaded", timeout=2)
+
+    # ---- Show help ----
+
+    def action_show_help(self) -> None:
+        help_text = (
+            "[bold]Torus keybindings[/bold]\n\n"
+            "  [bold]Tab[/bold] / [bold]Shift+Tab[/bold]  Cycle panels\n"
+            "  [bold]j/k[/bold] or [bold]↑/↓[/bold]  Navigate within panel\n"
+            "  [bold]Enter[/bold]       Open action menu (on project card) / attach (agents)\n"
+            "  [bold]Space[/bold]      Toggle todo done/pending\n"
+            "  [bold]a[/bold]           Add todo item\n"
+            "  [bold]n[/bold]           Add scratch note\n"
+            "  [bold]c[/bold]           Cancel selected todo\n"
+            "  [bold]e[/bold]           Open backlog in editor\n"
+            "  [bold]x[/bold]           Kill agent session\n"
+            "  [bold]Ctrl+P[/bold]     Command palette\n"
+            "  [bold]q[/bold]           Quit\n"
+            "  [bold]?[/bold]           This help\n"
+        )
+        self.notify(help_text, title="Help", timeout=10)
 
 
 def main() -> None:
