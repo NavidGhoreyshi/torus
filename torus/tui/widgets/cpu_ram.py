@@ -9,8 +9,7 @@ from __future__ import annotations
 from collections import deque
 
 from textual.app import ComposeResult
-from textual.widgets import Static
-from textual.widgets import Sparkline
+from textual.widgets import Static, Sparkline
 
 from ...core.sysinfo import cpu_percent, ram_info
 

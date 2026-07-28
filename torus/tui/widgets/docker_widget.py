@@ -15,7 +15,7 @@ _MAX_SHOWN = 6
 _POLL_INTERVAL = 15.0
 
 
-class DockerWidget(Static, can_focus=False):
+class DockerWidget(Static):
     """Running Docker containers, rendered as a text table."""
 
     DEFAULT_CSS = ""

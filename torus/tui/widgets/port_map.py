@@ -10,6 +10,9 @@ from textual.app import ComposeResult
 from textual.widgets import Static
 
 from ...core.sysinfo import listening_ports, resolve_project_name
+from ...core import config as config_core
+from ...core import projects as projects_core
+from pathlib import Path
 
 _MAX_SHOWN = 6
 _POLL_INTERVAL = 10.0
@@ -26,7 +29,8 @@ class PortMapWidget(Static):
         self._poll_interval = _POLL_INTERVAL
 
     def compose(self) -> ComposeResult:
-        yield Static("", id="port-content")
+        self._update_content()
+        yield Static(self._format_content(), id="port-content")
 
     def on_mount(self) -> None:
         self._poll()
@@ -34,7 +38,7 @@ class PortMapWidget(Static):
 
     def _poll(self) -> None:
         self._update_content()
-        self.query_one("#port-content", Static).update(self._render())
+        self.query_one("#port-content", Static).update(self._format_content())
 
     def _update_content(self) -> None:
         ports = listening_ports()
@@ -46,16 +50,11 @@ class PortMapWidget(Static):
             self._entries.append(f"  :{p.port}  {label}")
 
     def _resolve_project_paths(self) -> set:
-        from pathlib import Path
-
-        from ...core import config as config_core
-        from ...core import projects as projects_core
-
         roots = [Path(r).expanduser() for r in config_core.AppConfig().scan_roots]
         projects = projects_core.detect_projects(roots=roots)
         return {p.path for p in projects}
 
-    def _render(self) -> str:
+    def _format_content(self) -> str:
         if not self._entries:
             return ""
         return "\n".join(self._entries)
