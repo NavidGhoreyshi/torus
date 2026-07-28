@@ -109,7 +109,7 @@ class TorusApp(App):
         self._render_header()
         self._render_statusbar()
         self.set_interval(2.0, self._refresh_agents)
-        self.set_interval(10.0, self._refresh_sysinfo)
+        self.set_interval(10.0, self._render_sysinfo)
 
     def _load_data(self) -> None:
         self.projects = projects_core.enrich_all(
@@ -139,7 +139,7 @@ class TorusApp(App):
         self._render_agents()
         self._update_project_cards()
         self._render_header()
-        self._refresh_sysinfo()
+        self._render_sysinfo()
 
     def _build_session_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
