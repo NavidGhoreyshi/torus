@@ -26,8 +26,7 @@ class PortMapWidget(Static):
         self._poll_interval = _POLL_INTERVAL
 
     def compose(self) -> ComposeResult:
-        self._update_content()
-        yield Static(self._render(), id="port-content")
+        yield Static("", id="port-content")
 
     def on_mount(self) -> None:
         self._poll()
@@ -47,12 +46,13 @@ class PortMapWidget(Static):
             self._entries.append(f"  :{p.port}  {label}")
 
     def _resolve_project_paths(self) -> set:
+        from pathlib import Path
+
         from ...core import config as config_core
         from ...core import projects as projects_core
 
-        projects = projects_core.detect_projects(
-            scan_roots=config_core.AppConfig().scan_roots
-        )
+        roots = [Path(r).expanduser() for r in config_core.AppConfig().scan_roots]
+        projects = projects_core.detect_projects(roots=roots)
         return {p.path for p in projects}
 
     def _render(self) -> str:
