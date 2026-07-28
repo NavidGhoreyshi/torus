@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import asdict
 from pathlib import Path
 
 import yaml
 
-from .models import AppConfig, AppState, Project
+from .models import AppConfig, AppState, CustomWidgetSpec, Project
 
 CONFIG_DIR = Path(os.environ.get("TORUS_CONFIG_DIR", Path.home() / ".config" / "torus"))
 DATA_DIR = Path(os.environ.get("TORUS_DATA_DIR", Path.home() / ".local" / "share" / "torus"))
@@ -48,6 +49,11 @@ harnesses: [claude, hermes, opencode, gapcode, freebuff]
 editor: code
 # New projects live in ~/; older Sahpam projects on the Windows side.
 scan_roots: ["~", "/mnt/c/Code/Sahpam"]
+custom_widgets:
+  - title: "Deploys"
+    command: "./scripts/deploys.sh"
+    refresh: 60s
+    height: 5
 """
 
 
@@ -72,11 +78,37 @@ def _read_yaml(path: Path) -> dict:
         return yaml.safe_load(f) or {}
 
 
+def _parse_seconds(raw: str | int) -> int:
+    """Parse a duration string like '60s', '1m' or an int seconds."""
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    s = str(raw).strip()
+    m = re.match(r"^(\d+)\s*([sm])$", s)
+    if not m:
+        try:
+            return int(s)
+        except ValueError:
+            return 60
+    val = int(m.group(1))
+    unit = m.group(2)
+    return val * 60 if unit == "m" else val
+
+
 def load_config() -> AppConfig:
     raw = _read_yaml(CONFIG_FILE)
     theme = raw.get("theme", {})
     poll = raw.get("poll", {})
     tmux = raw.get("tmux", {})
+    cw_raw = raw.get("custom_widgets", [])
+    custom_widgets = [
+        CustomWidgetSpec(
+            title=w.get("title", "Custom"),
+            command=w.get("command", ""),
+            refresh=_parse_seconds(w.get("refresh", 60)),
+            height=int(w.get("height", 5)),
+        )
+        for w in cw_raw if w.get("command")
+    ]
     return AppConfig(
         theme_name=theme.get("name", "grayscale-neon"),
         accent=theme.get("accent", "#8ab4f8"),
@@ -89,6 +121,7 @@ def load_config() -> AppConfig:
         editor=raw.get("editor", "code"),
         keybindings=dict(raw.get("keybindings", {})),
         scan_roots=list(raw.get("scan_roots", AppConfig().scan_roots)),
+        custom_widgets=custom_widgets,
     )
 
 

@@ -187,6 +187,32 @@ ProjectCard .running {{
     color: $accent;
 }}
 
+/* ---- sysinfo widgets ---- */
+
+#cpu-ram, #port-map, #docker {{
+    height: auto;
+    margin-bottom: 1;
+    padding: 0 1;
+}}
+#cpu-ram {{
+    border-bottom: solid $bg3;
+    padding-bottom: 1;
+}}
+#cpu-ram Sparkline {{
+    height: 1;
+    color: $accent;
+}}
+#port-map {{
+    border-bottom: solid $bg3;
+    padding-bottom: 1;
+    color: $dim;
+}}
+#docker {{
+    border-bottom: solid $bg3;
+    padding-bottom: 1;
+    color: $dim;
+}}
+
 /* ---- input modal ---- */
 
 #input-modal {{

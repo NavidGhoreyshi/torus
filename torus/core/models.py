@@ -41,6 +41,29 @@ class AgentSession:
 
 
 @dataclass
+class PortEntry:
+    port: int
+    process_name: str
+    project_path: str | None = None
+
+
+@dataclass
+class DockerContainer:
+    name: str
+    image: str
+    status: str
+    ports: str
+
+
+@dataclass
+class CustomWidgetSpec:
+    title: str
+    command: str
+    refresh: int = 60  # seconds
+    height: int = 5
+
+
+@dataclass
 class AppConfig:
     theme_name: str = "grayscale-neon"
     accent: str = "#8ab4f8"
@@ -57,6 +80,7 @@ class AppConfig:
     scan_roots: list[str] = field(
         default_factory=lambda: ["~", "/mnt/c/Code/Sahpam"]
     )
+    custom_widgets: list[CustomWidgetSpec] = field(default_factory=list)
 
 
 @dataclass

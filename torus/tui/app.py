@@ -18,15 +18,19 @@ from textual.widgets import Input, Static
 from ..core import backlog as backlog_core
 from ..core import config as config_core
 from ..core import projects as projects_core
+from ..core import sysinfo as sysinfo_core
 from ..core import tmuxctl
-from ..core.models import AgentSession, AppConfig, Project
+from ..core.models import AgentSession, AppConfig, Project, PortEntry
 from ..core.tmuxctl import new_window, select_window
 from .palette import TorusCommands
 from .theme import theme_css
 from .widgets.action_menu import ActionMenu
 from .widgets.agents_panel import AgentsPanel
 from .widgets.backlog_panel import BacklogPanel
+from .widgets.cpu_ram import CpuRamWidget
+from .widgets.docker_widget import DockerWidget
 from .widgets.notes_panel import NotesPanel
+from .widgets.port_map import PortMapWidget
 from .widgets.project_card import ProjectCard
 
 
@@ -89,6 +93,9 @@ class TorusApp(App):
                     id="agents",
                     tmux_session=self.cfg.tmux_session,
                 )
+                yield CpuRamWidget(id="cpu-ram")
+                yield PortMapWidget(id="port-map")
+                yield DockerWidget(id="docker")
                 yield Static("BACKLOG", classes="panel-title")
                 yield BacklogPanel(id="backlog")
                 yield NotesPanel(id="notes")
@@ -98,9 +105,11 @@ class TorusApp(App):
         self.stylesheet.add_source(theme_css(self.cfg.accent), read_from=("theme", "generated"))
         self._load_data()
         self._render_agents()
+        self._render_sysinfo()
         self._render_header()
         self._render_statusbar()
         self.set_interval(2.0, self._refresh_agents)
+        self.set_interval(10.0, self._refresh_sysinfo)
 
     def _load_data(self) -> None:
         self.projects = projects_core.enrich_all(
@@ -130,6 +139,7 @@ class TorusApp(App):
         self._render_agents()
         self._update_project_cards()
         self._render_header()
+        self._refresh_sysinfo()
 
     def _build_session_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -140,6 +150,16 @@ class TorusApp(App):
 
     def _render_agents(self) -> None:
         self.query_one("#agents", AgentsPanel).render_agents(self.agent_sessions)
+
+    def _render_sysinfo(self) -> None:
+        cpu_ram = self.query_one("#cpu-ram", CpuRamWidget)
+        cpu_ram._poll()
+
+        port_map = self.query_one("#port-map", PortMapWidget)
+        port_map._poll()
+
+        docker = self.query_one("#docker", DockerWidget)
+        docker._poll()
 
     def _update_project_cards(self) -> None:
         for card in self.query(ProjectCard):
