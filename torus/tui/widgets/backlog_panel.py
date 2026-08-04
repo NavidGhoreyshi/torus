@@ -1,7 +1,8 @@
 """Backlog panel (spec §3.3) — read/toggle/add/cancel/edit todos.
 
-Space toggles done, a adds (inline input), c cancels, e opens in $EDITOR.
-Mutations rewrite backlog.md directly.
+Premium command-center style: semantic coloring for task states —
+pending items get stronger contrast, completed are subdued green,
+cancelled are dimmed red, and the selected item is highlighted.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from textual.widgets import Input, Static
 from ...core import backlog as backlog_core
 from ...core import config as config_core
 from ...core.models import TodoStatus
+from ..theme import icon, panel_heading
 
 _MAX_SHOWN = 8
 
@@ -45,7 +47,10 @@ class BacklogPanel(Widget, can_focus=True):
         self._update_content()
 
     def _pending_items(self):
-        return [i for i in (self._bf.items if self._bf else []) if i.status is TodoStatus.PENDING]
+        return [
+            i for i in (self._bf.items if self._bf else [])
+            if i.status is TodoStatus.PENDING
+        ]
 
     def _update_content(self) -> None:
         if not self._bf:
@@ -53,7 +58,9 @@ class BacklogPanel(Widget, can_focus=True):
         bf = self._bf
         title_w = self.query_one("#backlog-title", Static)
         cnt = len(self._pending_items())
-        title_w.update(f"BACKLOG{' ' + str(cnt) if cnt else ''}")
+        title_w.update(
+            panel_heading("BACKLOG", "project", f"{cnt} open" if cnt else "clear")
+        )
         out = Text()
         pending = self._pending_items()
         finished = [i for i in bf.items if i.status is not TodoStatus.PENDING]
@@ -61,19 +68,29 @@ class BacklogPanel(Widget, can_focus=True):
         for idx, item in enumerate(pending):
             if shown >= _MAX_SHOWN:
                 remaining = len(pending) - shown
-                out.append(f"  … {remaining} more\n", style="dim italic")
+                out.append(
+                    f"  … {remaining} more\n",
+                    style="dim italic",
+                )
                 break
-            prefix = "▸ " if idx == self._selected_index else "  "
-            out.append(prefix, style="bold" if idx == self._selected_index else "")
-            out.append("☐ ", style="bold")
+            is_sel = idx == self._selected_index
+            prefix = f"{icon('selected')} " if is_sel else "  "
+            style = "bold" if is_sel else ""
+
+            out.append(prefix, style=style)
+            out.append("[ ] ", style="bold yellow")
             out.append(f"{item.text}\n")
             shown += 1
+
+        # Completed / cancelled at the bottom
         for item in finished[-3:]:
-            style = "dim strike" if item.status is TodoStatus.DONE else "dim strike italic"
-            mark = "☑" if item.status is TodoStatus.DONE else "☒"
-            out.append(f"  {mark} {item.text}\n", style=style)
+            if item.status is TodoStatus.DONE:
+                out.append(f"  {icon('success')} {item.text}\n", style="dim green")
+            else:
+                out.append(f"  {icon('error')} {item.text}\n", style="dim red italic")
+
         if not bf.items:
-            out.append("  (empty — a to add)", style="dim italic")
+            out.append(f"  {icon('inactive')} empty — press A to add", style="dim")
         self.query_one("#backlog-content", Static).update(out)
 
     def _save_and_refresh(self) -> None:
@@ -86,7 +103,9 @@ class BacklogPanel(Widget, can_focus=True):
         if event.key in ("down", "j"):
             pending = self._pending_items()
             if pending:
-                self._selected_index = min(self._selected_index + 1, len(pending) - 1)
+                self._selected_index = min(
+                    self._selected_index + 1, len(pending) - 1
+                )
                 self._update_content()
             event.stop()
         elif event.key in ("up", "k"):

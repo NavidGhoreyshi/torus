@@ -121,12 +121,16 @@ def load_config() -> AppConfig:
         editor=raw.get("editor", "code"),
         keybindings=dict(raw.get("keybindings", {})),
         scan_roots=list(raw.get("scan_roots", AppConfig().scan_roots)),
+        ignore_paths=list(raw.get("ignore_paths", [])),
         custom_widgets=custom_widgets,
     )
 
 
-def load_projects(scan_roots: list[str] | None = None) -> list[Project]:
-    """Pinned projects.yaml entries first, then auto-detected git repos."""
+def load_projects(
+    scan_roots: list[str] | None = None,
+    ignore_paths: list[str] | None = None,
+) -> list[Project]:
+    """Load pinned projects and detected projects, excluding ignored paths."""
     from . import projects as projects_core  # avoid circular import
 
     raw = _read_yaml(PROJECTS_FILE)
@@ -138,7 +142,29 @@ def load_projects(scan_roots: list[str] | None = None) -> list[Project]:
             continue
         pinned.append(Project(name=name, path=Path(path).expanduser()))
     roots = [Path(r).expanduser() for r in scan_roots] if scan_roots else None
-    return projects_core.detect_projects(roots=roots, pinned=pinned)
+    ignored = {_resolved_path(Path(p)) for p in (ignore_paths or [])}
+    pinned = [p for p in pinned if _resolved_path(p.path) not in ignored]
+    return projects_core.detect_projects(roots=roots, pinned=pinned, ignored=ignored)
+
+
+def save_config(config: AppConfig) -> None:
+    """Persist user-facing settings while preserving the YAML structure."""
+    raw = _read_yaml(CONFIG_FILE)
+    raw["animation"] = max(0, min(3, int(config.animation)))
+    raw["ignore_paths"] = list(
+        dict.fromkeys(str(_resolved_path(Path(path))) for path in config.ignore_paths)
+    )
+    if not raw["ignore_paths"]:
+        raw.pop("ignore_paths", None)
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(yaml.safe_dump(raw, sort_keys=False))
+
+
+def _resolved_path(path: Path) -> Path:
+    try:
+        return path.expanduser().resolve()
+    except OSError:
+        return path.expanduser().absolute()
 
 
 def load_state() -> AppState:

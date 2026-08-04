@@ -1,232 +1,307 @@
-"""Grayscale-neon design tokens (spec §7).
+"""Terminal-native visual system for the Torus command center."""
 
-Backgrounds step dark → medium gray by panel depth; base text is white;
-a single configurable accent marks focus and running state.
-"""
+from __future__ import annotations
 
-def theme_css(accent: str = "#8ab4f8") -> str:
-    return f"""
-$bg0: #141517;
-$bg1: #1c1e21;
-$bg2: #26282c;
-$bg3: #32353a;
-$fg:  #e8e9eb;
-$dim: #8b8f96;
+import locale
+import os
+
+from rich.markup import escape
+
+
+PALETTE = {
+    "bg0": "#0b0e12",
+    "bg1": "#11161c",
+    "bg2": "#18212a",
+    "bg3": "#24313d",
+    "bg4": "#304252",
+    "fg": "#edf2f7",
+    "dim": "#8795a3",
+    "accent": "#59d8ff",
+    "secondary": "#b79cff",
+    "success": "#49e391",
+    "warning": "#ffc857",
+    "error": "#ff7373",
+    "info": "#70a7ff",
+}
+
+_UNICODE_ICONS = {
+    "project": "◆", "inactive": "◇", "active": "●", "idle": "○",
+    "selected": "▸", "success": "✓", "error": "✗", "system": "◈",
+    "agent": "⚡", "branch": "⎇", "pin": "📌", "pulse": ("○", "◌", "●", "◍"),
+}
+_ASCII_ICONS = {
+    "project": ">", "inactive": "-", "active": "*", "idle": ".",
+    "selected": ">", "success": "+", "error": "x", "system": "#",
+    "agent": "!", "branch": "@", "pin": "P", "pulse": (".", "o", "O", "o"),
+}
+
+
+def _unicode_capable() -> bool:
+    forced_ascii = os.environ.get("TORUS_ASCII", "").lower() in {"1", "true", "yes"}
+    encoding = (locale.getpreferredencoding(False) or "ascii").lower()
+    return not forced_ascii and encoding not in {"ascii", "us-ascii"}
+
+
+_ICONS = _UNICODE_ICONS if _unicode_capable() else _ASCII_ICONS
+
+
+def icon(name: str) -> str:
+    value = _ICONS.get(name, "?")
+    return value if isinstance(value, str) else value[0]
+
+
+def pulse_icon(frame: int) -> str:
+    frames = _ICONS["pulse"]
+    return frames[frame % len(frames)]
+
+
+def panel_heading(label: str, icon_name: str = "project", detail: str = "") -> str:
+    safe_label = escape(label)
+    safe_detail = escape(detail)
+    suffix = f" [dim]{safe_detail}[/dim]" if detail else ""
+    return f"[bold cyan]{icon(icon_name)}[/] [bold white]{safe_label}[/]{suffix}"
+
+
+def theme_css(accent: str = PALETTE["accent"]) -> str:
+    """Styles sized for a full-screen terminal: dense, readable, no rail scroll."""
+    return f"""\
+$bg0: {PALETTE['bg0']};
+$bg1: {PALETTE['bg1']};
+$bg2: {PALETTE['bg2']};
+$bg3: {PALETTE['bg3']};
+$bg4: {PALETTE['bg4']};
+$fg: {PALETTE['fg']};
+$dim: {PALETTE['dim']};
 $accent: {accent};
+$violet: {PALETTE['secondary']};
+$green: {PALETTE['success']};
+$amber: {PALETTE['warning']};
+$red: {PALETTE['error']};
+$blue: {PALETTE['info']};
 
 Screen {{
     background: $bg0;
     color: $fg;
 }}
 
-/* ---- header / status bars ---- */
-
-#header, #statusbar {{
-    height: 1;
-    background: $bg3;
-    color: $fg;
-    padding: 0 1;
+/* Fixed chrome leaves every remaining row to the dashboard itself. */
+#header {{
+    height: 3;
+    padding: 0 2;
+    background: $bg2;
+    border-bottom: heavy $accent;
 }}
-#header .dim, #statusbar .dim {{
+#statusbar {{
+    height: 1;
+    padding: 0 2;
+    background: $bg2;
+    border-top: solid $bg3;
     color: $dim;
 }}
-
-/* ---- main split ---- */
-
 #main {{
+    height: 1fr;
     layout: horizontal;
 }}
+
+/* Projects: two readable columns; six compact rows fit short terminals. */
 #projects-area {{
     width: 3fr;
-    padding: 1 2;
+    height: 1fr;
+    padding: 0 1;
+    overflow: hidden;
 }}
-#sidebar {{
-    width: 2fr;
-    min-width: 34;
-    border-left: solid $bg3;
-    padding: 1 2;
-}}
-
 .panel-title {{
+    height: 1;
+    padding: 0 1;
     color: $dim;
     text-style: bold;
-    margin-bottom: 1;
 }}
-
-/* ---- project cards ---- */
-
 #projects-grid {{
-    layout: grid;
-    grid-size: 2;
-    grid-gutter: 1 2;
+    height: 1fr;
+    layout: vertical;
+    overflow: hidden;
 }}
-
+.card-row {{
+    width: 1fr;
+    height: 3;
+    margin: 0;
+}}
+.card-row > ProjectCard {{
+    width: 1fr;
+}}
 ProjectCard {{
-    height: 6;
+    height: 3;
+    min-height: 3;
+    margin: 0 1 0 0;
+    padding: 0 1;
     background: $bg1;
     border: round $bg3;
-    padding: 0 1;
+    overflow: hidden;
 }}
+ProjectCard .card-heading {{ height: 1; }}
 ProjectCard .name {{
-    text-style: bold;
-}}
-ProjectCard .commit {{
-    color: $dim;
-}}
-ProjectCard .time {{
-    color: $dim;
-    text-style: italic;
-}}
-ProjectCard:focus, ProjectCard.selected {{
-    border: round $accent;
-}}
-
-/* ---- agents panel ---- */
-
-#agents {{
-    height: auto;
-    max-height: 12;
-    margin-bottom: 1;
-}}
-#agents-title {{
-    color: $dim;
-    text-style: bold;
-    margin-bottom: 1;
-}}
-#agents-list {{
+    width: 1fr;
     color: $fg;
-}}
-#agents:focus #agents-list {{
-    color: $accent;
-}}
-
-/* ---- running indicator on cards ---- */
-
-ProjectCard .running {{
-    color: $accent;
     text-style: bold;
 }}
-
-/* ---- backlog panel ---- */
-
-#backlog {{
-    height: auto;
-    max-height: 14;
-    margin-bottom: 1;
-}}
-#backlog-title {{
+ProjectCard .pin-button {{
+    width: 7;
+    min-width: 5;
+    height: 1;
+    padding: 0;
     color: $dim;
-    text-style: bold;
-    margin-bottom: 1;
+    background: $bg2;
+    border: none;
 }}
-#backlog-content {{
-    color: $fg;
+ProjectCard .pin-button:hover, ProjectCard .pin-button:focus {{
+    color: $bg0;
+    background: $accent;
 }}
-#backlog:focus #backlog-content {{
-    color: $accent;
+ProjectCard .meta {{
+    height: 1;
+    color: $violet;
+    overflow: hidden;
 }}
-#backlog-input {{
-    display: none;
-    margin-top: 1;
-}}
-#backlog-input.-active {{
-    display: block;
-}}
-
-/* ---- notes panel ---- */
-
-#notes {{
-    height: auto;
-    max-height: 12;
-    margin-top: 1;
-    border-top: solid $bg3;
-    padding-top: 1;
-}}
-#notes-title {{
+ProjectCard .detail {{
+    height: 1;
     color: $dim;
-    text-style: bold;
-    margin-bottom: 1;
+    overflow: hidden;
 }}
-#notes-content {{
-    color: $fg;
-}}
-#notes:focus #notes-content {{
-    color: $accent;
-}}
-#notes-input {{
-    display: none;
-    margin-top: 1;
-}}
-
-/* ---- action menu ---- */
-
-#menu-container {{
-    width: 40;
-    height: auto;
-    padding: 1;
+ProjectCard:focus {{
     background: $bg2;
     border: round $accent;
-    margin: 4 0 0 2;
 }}
-#menu-title {{
-    color: $accent;
-    text-style: bold;
-    margin-bottom: 1;
-}}
-#menu-list {{
-    height: auto;
-    background: $bg1;
-}}
-#menu-list > ListItem {{
+ProjectCard.running-card {{ border: round $green; }}
+ProjectCard.running-card:focus {{ background: $bg2; border: round $green; }}
+
+/* Sidebar is a fixed workspace, not a second scrolling document. */
+#sidebar {{
+    width: 2fr;
+    min-width: 36;
+    height: 1fr;
     padding: 0 1;
-    color: $fg;
+    background: $bg0;
+    border-left: solid $bg3;
+    overflow: hidden;
+}}
+#sidebar-title {{
+    height: 1;
+    padding: 0 1;
+    color: $dim;
+    text-style: bold;
+}}
+#sidebar-tabs {{
+    width: 1fr;
+    height: 2;
+    padding: 0;
     background: $bg1;
 }}
-#menu-list > ListItem:focus {{
+.sidebar-tab {{
+    width: 1fr;
+    min-width: 5;
+    height: 2;
+    padding: 0;
+    color: $dim;
+    background: $bg1;
+    border: none;
+}}
+.sidebar-tab:hover, .sidebar-tab:focus {{ color: $fg; background: $bg3; }}
+.sidebar-tab.active {{ color: $accent; text-style: bold; background: $bg3; }}
+#sidebar-switcher {{
+    height: 1fr;
+    overflow: hidden;
+}}
+.sidebar-view {{
+    height: 1fr;
+    padding: 0 1;
+    overflow: hidden;
+}}
+
+/* Overview is intentionally a compact stack: agents, system, ports. */
+#agents {{
+    height: 7;
+    min-height: 7;
+    margin: 0;
+    padding: 0;
+    border-bottom: solid $bg3;
+    overflow: hidden;
+}}
+#agents-title, #backlog-title, #notes-title {{
+    height: 1;
+    padding: 0;
+    color: $dim;
+    text-style: bold;
+}}
+#agents:focus #agents-title,
+#backlog:focus #backlog-title,
+#notes:focus #notes-title {{ color: $accent; }}
+#agents-list {{ height: 1fr; color: $fg; overflow: hidden; }}
+
+#cpu-ram {{
+    height: 5;
+    min-height: 5;
+    margin: 0;
+    padding: 0;
+    border-bottom: solid $bg3;
+    overflow: hidden;
+}}
+.widget-title {{ height: 1; color: $dim; text-style: bold; }}
+#cpu-ram Sparkline {{ height: 1; color: $accent; }}
+#cpu-label, #ram-label {{ height: 1; }}
+#port-map {{
+    height: 1fr;
+    min-height: 3;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}}
+#port-content, #docker-content {{ color: $fg; overflow: hidden; }}
+
+/* These views deliberately consume all available rail height. */
+#sidebar-windows, #sidebar-backlog, #sidebar-notes, #sidebar-stack {{ height: 1fr; }}
+#backlog, #notes {{
+    height: 1fr;
+    padding: 0;
+    overflow: hidden;
+}}
+#backlog-content, #notes-content {{ height: 1fr; overflow: hidden; }}
+#notes-content {{ color: $dim; }}
+#backlog-input, #notes-input {{ display: none; margin-top: 1; }}
+#backlog-input.-active, #notes-input.-active {{ display: block; }}
+#tmux-windows-list {{
+    height: 1fr;
+    padding: 0;
+    background: $bg1;
+    color: $fg;
+    border: none;
+}}
+#tmux-windows-list:focus {{ border: round $accent; }}
+#tmux-windows-list > .option-list--option {{ padding: 0 1; }}
+#tmux-windows-list > .option-list--option-highlighted {{
     background: $bg3;
     color: $accent;
-}}
-
-/* ---- sysinfo widgets ---- */
-
-#cpu-ram, #port-map, #docker {{
-    height: auto;
-    margin-bottom: 1;
-    padding: 0 1;
-}}
-#cpu-ram {{
-    border-bottom: solid $bg3;
-    padding-bottom: 1;
-}}
-#cpu-ram Sparkline {{
-    height: 1;
-    color: $accent;
-}}
-#port-map {{
-    border-bottom: solid $bg3;
-    padding-bottom: 1;
-    color: $dim;
+    text-style: bold;
 }}
 #docker {{
-    border-bottom: solid $bg3;
-    padding-bottom: 1;
-    color: $dim;
+    height: 1fr;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
 }}
+.stack-hint {{ height: 1; color: $dim; }}
 
-/* ---- input modal ---- */
-
-#input-modal {{
-    width: 50;
-    height: 6;
+/* Modals remain comfortably sized, independent of the compact dashboard. */
+ModalScreen {{ background: $bg0 60%; }}
+#menu-container, #input-modal {{
+    width: 46;
+    height: auto;
     padding: 1 2;
     background: $bg2;
     border: round $accent;
-    margin: 4 0 0 4;
+    margin: 3 0 0 2;
 }}
-#input-modal-title {{
-    color: $accent;
-    text-style: bold;
-    margin-bottom: 1;
-}}
+#menu-title, #input-modal-title {{ height: 1; color: $accent; text-style: bold; }}
+#menu-list {{ height: auto; background: $bg1; }}
+#menu-list > ListItem {{ padding: 0 1; color: $fg; background: $bg1; }}
+#menu-list > ListItem:focus {{ background: $bg4; color: $accent; text-style: bold; }}
 """
-

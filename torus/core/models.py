@@ -29,6 +29,7 @@ class Project:
     path: Path
     last_commit_msg: str | None = None
     last_commit_time: float | None = None  # epoch
+    git_branch: str | None = None
 
 
 @dataclass
@@ -80,6 +81,7 @@ class AppConfig:
     scan_roots: list[str] = field(
         default_factory=lambda: ["~", "/mnt/c/Code/Sahpam"]
     )
+    ignore_paths: list[str] = field(default_factory=list)
     custom_widgets: list[CustomWidgetSpec] = field(default_factory=list)
 
 

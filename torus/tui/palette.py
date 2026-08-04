@@ -1,7 +1,8 @@
 """Command palette providers (spec §3.7).
 
 Provides discoverable commands for: all projects × all actions,
-todo add, notes add, config reload, quit.
+all agents (attach), todo add, notes add, theme/animation settings,
+config reload, quit.
 """
 
 from __future__ import annotations
@@ -51,6 +52,16 @@ class TorusCommands(Provider):
                     text=f"Launch {harness} ({name})",
                     help=f"Launch {harness} harness for {name}",
                 )
+        # Agent attach entries
+        for session in getattr(app, "agent_sessions", []):
+            window = session.window_name
+            yield Hit(
+                4.0,
+                f"Attach — {window}",
+                lambda s=session: app._do_jump(s),
+                text=f"Attach to {window}",
+                help=f"Attach to agent session {window}",
+            )
         # Global actions
         yield Hit(
             1.0,
@@ -66,6 +77,16 @@ class TorusCommands(Provider):
             text="Add note",
             help="Add a scratch note",
         )
+        # Animation levels
+        for level in range(4):
+            name = ("off", "minimal", "standard", "full")[level]
+            yield Hit(
+                50.0 + level,
+                f"Animation level {level} — {name}",
+                lambda l=level: app.set_animation_level(l),
+                text=f"Animation level {level} ({name})",
+                help=f"Set animation level to {level} ({name})",
+            )
         yield Hit(
             3.0,
             "Reload config",
@@ -117,11 +138,31 @@ class TorusCommands(Provider):
                             lambda p=project, h=harness: app.launch_harness(p, h),
                             text=f"Launch {harness} ({project.name})",
                         )
+        # Agent attach
+        for session in getattr(app, "agent_sessions", []):
+            window = session.window_name
+            if q in window.lower() or "attach" in q or "agent" in q:
+                yield Hit(
+                    0.4,
+                    f"Attach — {window}",
+                    lambda s=session: app._do_jump(s),
+                    text=f"Attach to {window}",
+                )
         # Global
         if "todo" in q or "add" in q:
             yield Hit(0.1, "Add todo", lambda: app.add_todo(), text="Add todo")
         if "note" in q or "scratch" in q:
             yield Hit(0.2, "Add note", lambda: app.add_note(), text="Add note")
+        if "anim" in q or "animat" in q or "level" in q:
+            for level in range(4):
+                lvl_name = ("off", "minimal", "standard", "full")[level]
+                if str(level) in q or lvl_name in q or "anim" in q:
+                    yield Hit(
+                        0.5,
+                        f"Animation level {level} — {lvl_name}",
+                        lambda l=level: app.set_animation_level(l),
+                        text=f"Animation level {level} ({lvl_name})",
+                    )
         if "config" in q or "reload" in q:
             yield Hit(0.3, "Reload config", lambda: app.action_reload_config(), text="Reload config")
         if "quit" in q or "exit" in q:

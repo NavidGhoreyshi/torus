@@ -1,10 +1,8 @@
 """Project data: auto-detection, git info, human-friendly relative times.
 
 Projects are directories discovered by scanning configured roots one level
-deep (owner directive: new projects live in ~/, older ones in
-/mnt/c/Code/Sahpam/). A `.git` dir enriches the card but is not required —
-several real projects (rezervman, main-website) aren't repos yet. Pinned
-entries from projects.yaml are merged on top and suppress auto-detected twins.
+deep. Pinned entries from projects.yaml are merged on top and suppress
+auto-detected twins; ignored paths are excluded from both sources.
 """
 
 from __future__ import annotations
@@ -21,26 +19,43 @@ DEFAULT_SCAN_ROOTS = [Path.home(), Path("/mnt/c/Code/Sahpam")]
 IGNORE_NAMES = {
     "snap", ".ssh", ".gnupg", ".config", ".local", ".cache",
     ".vscode", ".npm", ".cargo", ".rustup", ".dotnet",
-    # OS/home scaffolding, not projects:
     "Desktop", "Documents", "Downloads", "Music", "Pictures",
     "Public", "Templates", "Videos", "backups",
 }
 
 
+def _resolved_path(path: Path) -> Path:
+    try:
+        return path.expanduser().resolve()
+    except OSError:
+        return path.expanduser().absolute()
+
+
 def detect_projects(
     roots: list[Path] | None = None,
     pinned: list[Project] | None = None,
+    ignored: set[Path] | None = None,
 ) -> list[Project]:
-    """Every visible directory under a root is a project (spec: projects are
-    dirs; .git presence only enriches the card). Pinned entries come first."""
+    """Return pinned projects followed by detected directories.
+
+    ``ignored`` contains resolved paths that should stay off the dashboard.
+    """
     roots = roots if roots is not None else DEFAULT_SCAN_ROOTS
     pinned = pinned or []
-    seen = set()
-    for p in pinned:
-        try:
-            seen.add(p.path.resolve())
-        except OSError:
-            pass
+    ignored = {
+        _resolved_path(Path(path))
+        for path in (ignored or set())
+    }
+    seen = set(ignored)
+    visible_pinned: list[Project] = []
+
+    for project in pinned:
+        resolved = _resolved_path(project.path)
+        if resolved in ignored:
+            continue
+        seen.add(resolved)
+        visible_pinned.append(project)
+
     found: list[Project] = []
     for root in roots:
         if not root.is_dir():
@@ -48,20 +63,21 @@ def detect_projects(
         try:
             children = sorted(root.iterdir(), key=lambda p: p.name.lower())
         except OSError:
-            continue  # e.g. /mnt/c unavailable
+            continue
         for child in children:
             try:
                 if not child.is_dir() or child.name.startswith("."):
                     continue
                 if child.name in IGNORE_NAMES or child.is_symlink():
                     continue
-                if child.resolve() in seen:
+                resolved = child.resolve()
+                if resolved in seen:
                     continue
-                seen.add(child.resolve())
+                seen.add(resolved)
             except OSError:
                 continue
             found.append(Project(name=child.name, path=child))
-    return list(pinned) + found
+    return visible_pinned + found
 
 
 def _git(path, *args: str) -> str | None:
@@ -80,18 +96,21 @@ def _git(path, *args: str) -> str | None:
 
 
 def enrich(project: Project) -> Project:
-    """Fill last_commit_msg / last_commit_time. No-op for non-git dirs."""
+    """Fill last_commit_msg / last_commit_time / git_branch."""
     if not project.path.is_dir():
         project.last_commit_msg = "(path missing)"
         return project
     msg = _git(project.path, "log", "-1", "--format=%s")
     ts = _git(project.path, "log", "-1", "--format=%ct")
+    branch = _git(project.path, "branch", "--show-current")
     if msg is None:
-        project.last_commit_msg = None  # not a git repo
+        project.last_commit_msg = None
     else:
         project.last_commit_msg = msg or "(no commits yet)"
     if ts and ts.isdigit():
         project.last_commit_time = float(ts)
+    if branch:
+        project.git_branch = branch
     return project
 
 

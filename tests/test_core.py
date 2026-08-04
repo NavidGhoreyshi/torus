@@ -89,10 +89,12 @@ class TestEnrich(unittest.TestCase):
             g.side_effect = lambda path, *a: {
                 ("log", "-1", "--format=%s"): "fix auth refresh",
                 ("log", "-1", "--format=%ct"): "1800000000",
+                ("branch", "--show-current"): "main",
             }[tuple(a)]
             enrich(p)
         self.assertEqual(p.last_commit_msg, "fix auth refresh")
         self.assertEqual(p.last_commit_time, 1800000000.0)
+        self.assertEqual(p.git_branch, "main")
 
 
 class TestDetectProjects(unittest.TestCase):
@@ -140,6 +142,27 @@ class TestDetectProjects(unittest.TestCase):
         found = detect_projects(roots=[self.root], pinned=pinned)
         self.assertEqual([p.name for p in found], ["rez", "rata"])
 
+    def test_ignored_paths_are_excluded(self):
+        from torus.core.projects import detect_projects
+
+        hidden = self._mkrepo("hidden-project")
+        visible = self._mkrepo("visible-project")
+        found = detect_projects(roots=[self.root], ignored={hidden.resolve()})
+        self.assertEqual([p.path for p in found], [visible])
+
+    def test_ignored_string_paths_are_excluded(self):
+        from torus.core import config
+
+        hidden = self._mkrepo("hidden-string-project")
+        visible = self._mkrepo("visible-string-project")
+        with mock.patch.object(config, "PROJECTS_FILE", self.root / "projects.yaml"):
+            config.PROJECTS_FILE.write_text("projects: []\n")
+            found = config.load_projects(
+                [str(self.root)],
+                [str(hidden)],
+            )
+        self.assertEqual([p.path for p in found], [visible])
+
     def test_missing_root_ok(self):
         from torus.core.projects import detect_projects
 
@@ -167,6 +190,88 @@ class TestTmuxctl(unittest.TestCase):
         with mock.patch.dict("os.environ", {}, clear=True):
             from torus.core.tmuxctl import current_session_name
             self.assertIsNone(current_session_name())
+
+    def test_new_window_targets_configured_session(self):
+        from torus.core import tmuxctl
+
+        with mock.patch.object(
+            tmuxctl,
+            "_tmux",
+            side_effect=["main\n", ""],
+        ) as run_tmux:
+            self.assertTrue(
+                tmuxctl.new_window(
+                    session="main",
+                    name="demo:claude",
+                    cwd="/tmp/demo",
+                    command="claude",
+                )
+            )
+
+        self.assertEqual(
+            [item.args for item in run_tmux.call_args_list],
+            [
+                ("display-message", "-p", "#{session_name}"),
+                ("new-window",
+            "-d",
+            "-t",
+            "main:",
+            "-n",
+            "demo:claude",
+            "-c",
+            "/tmp/demo",
+                "claude"),
+            ],
+        )
+
+    def test_new_window_falls_back_to_attached_session(self):
+        from torus.core import tmuxctl
+
+        with mock.patch.object(
+            tmuxctl,
+            "_tmux",
+            side_effect=[None, "workspace\n", "", ""],
+        ) as run_tmux:
+            self.assertTrue(
+                tmuxctl.new_window(
+                    session="main",
+                    name="demo:hermes",
+                    cwd="/tmp/demo",
+                    command="hermes",
+                )
+            )
+
+        self.assertEqual(
+            [item.args for item in run_tmux.call_args_list],
+            [
+                ("display-message", "-p", "#{session_name}"),
+                ("list-clients", "-F", "#{session_name}"),
+                ("new-window", "-d", "-t", "workspace:", "-n", "demo:hermes", "-c", "/tmp/demo", "hermes"),
+            ],
+        )
+
+    def test_list_windows_includes_switcher_metadata(self):
+        from torus.core import tmuxctl
+
+        raw = "@1|0|hub|/home/user|1800000000|0\n@2|1|qrl:hermes|/home/user/qrl|1800000100|1\n"
+        with mock.patch.object(tmuxctl, "_tmux", return_value=raw) as run_tmux:
+            windows = tmuxctl.list_windows("workspace")
+
+        self.assertEqual(windows[1], {
+            "id": "@2",
+            "index": "1",
+            "name": "qrl:hermes",
+            "path": "/home/user/qrl",
+            "activity": "1800000100",
+            "active": "1",
+        })
+        run_tmux.assert_called_once_with(
+            "list-windows",
+            "-t",
+            "workspace",
+            "-F",
+            "#{window_id}|#{window_index}|#{window_name}|#{pane_current_path}|#{window_activity}|#{window_active}",
+        )
 
     def test_detect_agent_sessions_no_windows(self):
         with mock.patch("torus.core.tmuxctl.list_windows", return_value=[]):

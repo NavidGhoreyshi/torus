@@ -11,8 +11,10 @@ from datetime import datetime
 from textual.app import ComposeResult
 from textual.widget import Widget
 from textual.widgets import Input, Static
+from rich.markup import escape
 
 from ...core import config as config_core
+from ..theme import icon, panel_heading
 
 _MAX_LINES = 6
 
@@ -34,9 +36,13 @@ class NotesPanel(Widget, can_focus=True):
         path = config_core.NOTES_FILE
         lines = path.read_text().splitlines() if path.exists() else []
         tail = lines[-_MAX_LINES:] if len(lines) > _MAX_LINES else lines
-        content = "\n".join(tail)
+        content = (
+            "\n".join(escape(line) for line in tail)
+            if tail
+            else f"  [dim]{icon('inactive')} no notes yet — press N to add[/]"
+        )
         title_w = self.query_one("#notes-title", Static)
-        title_w.update(f"NOTES ({len(lines)} lines)")
+        title_w.update(panel_heading("NOTES", "inactive", f"{len(lines)} lines"))
         self.query_one("#notes-content", Static).update(content)
 
     def on_key(self, event) -> None:
